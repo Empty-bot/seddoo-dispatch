@@ -3,9 +3,9 @@ function App() {
 
   return (
     <>
-     <div>
-      <h1>Dispatch FMS</h1>
-     </div>
+    <div className="min-h-screen bg-gray-900 text-white flex items-center justify-center">
+      <h1 className="text-4xl font-bold">Dispatch FMS</h1>
+    </div>
     </>
   )
 }
