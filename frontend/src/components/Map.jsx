@@ -6,6 +6,9 @@ function Map() {
   const mapContainer = useRef(null);
   const map = useRef(null);
 
+  // Configurer le token Mapbox
+  mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN;
+
   useEffect(() => {
     // Éviter de créer plusieurs instances de la carte
     if (map.current) return;
