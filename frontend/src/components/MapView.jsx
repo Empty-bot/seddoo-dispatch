@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { mockShovels, mockTrucks } from '../data/mockData';
 
-function MapView() {
+function MapView({ trucks, shovels, assignments }) {
   const mapContainer = useRef(null);
   const map = useRef(null);
   const [mapboxLoaded, setMapboxLoaded] = useState(false);
-  const markersRef = useRef([]); // Stocker les références des marqueurs
+  const markersRef = useRef({ trucks: {}, shovels: {} }); // Organiser par type
+  const linesLayerId = 'assignment-lines'; // ID du layer pour les lignes
 
   // Vérifier si Mapbox est chargé
   useEffect(() => {
@@ -44,13 +44,13 @@ function MapView() {
     map.current = new window.mapboxgl.Map({
       container: mapContainer.current,
       style: 'mapbox://styles/mapbox/dark-v11',
-      center: [-17.4450, 14.7150], // Centré sur la zone des engins
+      center: [-17.4450, 14.7150],
       zoom: 13
     });
 
     map.current.on('load', () => {
       console.log('Map loaded successfully!');
-      addMarkers(); // Ajouter les marqueurs une fois la carte chargée
+      addMarkers();
     });
 
     map.current.on('error', (e) => {
@@ -59,20 +59,21 @@ function MapView() {
 
     return () => {
       // Nettoyer les marqueurs
-      markersRef.current.forEach(marker => marker.remove());
+      Object.values(markersRef.current.trucks).forEach(marker => marker.remove());
+      Object.values(markersRef.current.shovels).forEach(marker => marker.remove());
       if (map.current) {
         map.current.remove();
       }
     };
   }, [mapboxLoaded]);
 
-  // Fonction pour ajouter les marqueurs
+  // Ajouter les marqueurs initiaux
   const addMarkers = () => {
-    // Ajouter les pelles (marqueurs jaunes)
-    mockShovels.forEach(shovel => {
+    // Ajouter les pelles
+    shovels.forEach(shovel => {
       const el = document.createElement('div');
       el.className = 'shovel-marker';
-      el.style.backgroundColor = '#FFD700'; // Or
+      el.style.backgroundColor = '#FFD700';
       el.style.width = '30px';
       el.style.height = '30px';
       el.style.borderRadius = '50%';
@@ -94,14 +95,14 @@ function MapView() {
         )
         .addTo(map.current);
 
-      markersRef.current.push(marker);
+      markersRef.current.shovels[shovel.id] = marker;
     });
 
-    // Ajouter les camions (marqueurs verts)
-    mockTrucks.forEach(truck => {
+    // Ajouter les camions
+    trucks.forEach(truck => {
       const el = document.createElement('div');
       el.className = 'truck-marker';
-      el.style.backgroundColor = '#10B981'; // Vert
+      el.style.backgroundColor = getColorByStatus(truck.status);
       el.style.width = '20px';
       el.style.height = '20px';
       el.style.borderRadius = '50%';
@@ -123,11 +124,128 @@ function MapView() {
         )
         .addTo(map.current);
 
-      markersRef.current.push(marker);
+      markersRef.current.trucks[truck.id] = marker;
     });
 
-    console.log(`Added ${mockShovels.length} shovels and ${mockTrucks.length} trucks`);
+    console.log(`Added ${shovels.length} shovels and ${trucks.length} trucks`);
   };
+
+  // Mettre à jour les marqueurs quand les données changent
+  useEffect(() => {
+    if (!map.current || !mapboxLoaded) return;
+
+    // Mettre à jour les couleurs des camions selon leur statut
+    trucks.forEach(truck => {
+      const marker = markersRef.current.trucks[truck.id];
+      if (marker) {
+        const el = marker.getElement();
+        el.style.backgroundColor = getColorByStatus(truck.status);
+
+        // Mettre à jour le popup
+        marker.setPopup(
+          new window.mapboxgl.Popup({ offset: 25 })
+            .setHTML(`
+              <div style="color: black;">
+                <h3>${truck.name}</h3>
+                <p>Statut: ${truck.status}</p>
+                <p>Assigné à: ${truck.assignedShovel || 'Aucun'}</p>
+              </div>
+            `)
+        );
+      }
+    });
+
+    // Mettre à jour les popups des pelles
+    shovels.forEach(shovel => {
+      const marker = markersRef.current.shovels[shovel.id];
+      if (marker) {
+        marker.setPopup(
+          new window.mapboxgl.Popup({ offset: 25 })
+            .setHTML(`
+              <div style="color: black; font-weight: bold;">
+                <h3>${shovel.name}</h3>
+                <p>Capacité: ${shovel.capacity} camions</p>
+                <p>Assignés: ${shovel.assignedTrucks}</p>
+              </div>
+            `)
+        );
+      }
+    });
+  }, [trucks, shovels, mapboxLoaded]);
+
+  // Dessiner les lignes d'affectation
+  useEffect(() => {
+    if (!map.current || !mapboxLoaded || assignments.length === 0) return;
+
+    // Préparer les données GeoJSON pour les lignes
+    const lineFeatures = assignments.map(assignment => {
+      const truck = trucks.find(t => t.id === assignment.truckId);
+      const shovel = shovels.find(s => s.id === assignment.shovelId);
+
+      if (!truck || !shovel) return null;
+
+      return {
+        type: 'Feature',
+        geometry: {
+          type: 'LineString',
+          coordinates: [truck.position, shovel.position]
+        },
+        properties: {
+          truckId: truck.id,
+          shovelId: shovel.id,
+          distance: assignment.distance
+        }
+      };
+    }).filter(Boolean); // Enlever les null
+
+    const geojson = {
+      type: 'FeatureCollection',
+      features: lineFeatures
+    };
+
+    // Supprimer l'ancien layer s'il existe
+    if (map.current.getLayer(linesLayerId)) {
+      map.current.removeLayer(linesLayerId);
+    }
+    if (map.current.getSource(linesLayerId)) {
+      map.current.removeSource(linesLayerId);
+    }
+
+    // Ajouter le nouveau layer
+    map.current.addSource(linesLayerId, {
+      type: 'geojson',
+      data: geojson
+    });
+
+    map.current.addLayer({
+      id: linesLayerId,
+      type: 'line',
+      source: linesLayerId,
+      paint: {
+        'line-color': '#3B82F6', // Bleu
+        'line-width': 2,
+        'line-opacity': 0.7
+      }
+    });
+
+    console.log(`Drew ${lineFeatures.length} assignment lines`);
+  }, [assignments, trucks, shovels, mapboxLoaded]);
+
+  // Fonction helper pour la couleur selon le statut
+  function getColorByStatus(status) {
+    switch (status) {
+      case 'libre':
+        return '#10B981'; // Vert
+      case 'en_route':
+        return '#3B82F6'; // Bleu
+      case 'chargement':
+        return '#F59E0B'; // Orange
+      case 'retour':
+        return '#8B5CF6'; // Violet
+      default:
+        return '#6B7280'; // Gris
+    }
+  }
 
   return (
     <div 
