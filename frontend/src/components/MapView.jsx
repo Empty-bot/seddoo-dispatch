@@ -6,6 +6,7 @@ function MapView({ trucks, shovels, assignments }) {
   const [mapboxLoaded, setMapboxLoaded] = useState(false);
   const markersRef = useRef({ trucks: {}, shovels: {} }); // Organiser par type
   const linesLayerId = 'assignment-lines'; // ID du layer pour les lignes
+  const animationFrameRef = useRef(null); // Pour requestAnimationFrame
 
   // Vérifier si Mapbox est chargé
   useEffect(() => {
@@ -246,6 +247,66 @@ function MapView({ trucks, shovels, assignments }) {
         return '#6B7280'; // Gris
     }
   }
+
+  // Animation des camions
+  useEffect(() => {
+    if (!map.current || !mapboxLoaded || journeys.length === 0) return;
+
+    let activeJourneys = [...journeys];
+
+    const animate = () => {
+      // Mettre à jour chaque trajet
+      activeJourneys = activeJourneys.map(journey => updateJourney(journey));
+
+      // Mettre à jour les positions des marqueurs
+      activeJourneys.forEach(journey => {
+        if (!journey.completed && journey.currentPosition) {
+          const marker = markersRef.current.trucks[journey.truckId];
+          if (marker) {
+            marker.setLngLat(journey.currentPosition);
+          }
+        }
+      });
+
+      // Filtrer les trajets non terminés
+      const remainingJourneys = activeJourneys.filter(j => !j.completed);
+
+      // Si tous les trajets sont terminés
+      if (remainingJourneys.length === 0) {
+        console.log('Tous les camions sont arrivés !');
+
+        // Mettre à jour les positions finales des camions
+        const updatedTrucks = trucks.map(truck => {
+          const journey = activeJourneys.find(j => j.truckId === truck.id);
+          if (journey) {
+            return {
+              ...truck,
+              position: journey.endPosition,
+              status: 'chargement'
+            };
+          }
+          return truck;
+        });
+
+        setTrucks(updatedTrucks);
+        setJourneys([]);
+        return;
+      }
+
+      // Continuer l'animation
+      animationFrameRef.current = requestAnimationFrame(animate);
+    };
+
+    // Démarrer l'animation
+    animationFrameRef.current = requestAnimationFrame(animate);
+
+    // Cleanup
+    return () => {
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current);
+      }
+    };
+  }, [journeys, mapboxLoaded, trucks, setTrucks, setJourneys]);
 
   return (
     <div 
