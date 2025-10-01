@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { updateJourney } from '../services/animator';
 
-function MapView({ trucks, shovels, assignments }) {
+function MapView({ trucks, shovels, assignments, journeys, setTrucks, setJourneys }) {
   const mapContainer = useRef(null);
   const map = useRef(null);
   const [mapboxLoaded, setMapboxLoaded] = useState(false);
