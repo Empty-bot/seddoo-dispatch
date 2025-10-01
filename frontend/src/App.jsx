@@ -3,30 +3,41 @@ import MapView from './components/MapView';
 import { testDispatcher } from './utils/testDispatcher';
 import { assignAllTrucks } from './services/dispatcher';
 import { mockShovels, mockTrucks } from './data/mockData';
+import { createJourney } from './services/animator';
 
 function App() {
   const [assignments, setAssignments] = useState([]);
   const [trucks, setTrucks] = useState(mockTrucks);
   const [shovels, setShovels] = useState(mockShovels);
+  const [journeys, setJourneys] = useState([]); // Trajets en cours
 
   const handleTest = () => {
     testDispatcher();
   };
 
   const handleDispatch = () => {
-    // Cloner les données pour ne pas muter les originales
+    // Cloner les données
     const trucksClone = JSON.parse(JSON.stringify(trucks));
     const shovelsClone = JSON.parse(JSON.stringify(shovels));
 
     // Exécuter l'algorithme
     const newAssignments = assignAllTrucks(trucksClone, shovelsClone);
 
+    // Créer les trajets pour l'animation
+    const newJourneys = newAssignments.map(assignment => {
+      const truck = trucksClone.find(t => t.id === assignment.truckId);
+      const shovel = shovelsClone.find(s => s.id === assignment.shovelId);
+      return createJourney(truck, shovel, assignment.distance);
+    });
+
     // Mettre à jour les états
     setAssignments(newAssignments);
     setTrucks(trucksClone);
     setShovels(shovelsClone);
+    setJourneys(newJourneys);
 
     console.log('Dispatching effectué:', newAssignments);
+    console.log('Trajets créés:', newJourneys);
   };
 
   return (
@@ -60,6 +71,9 @@ function App() {
           trucks={trucks}
           shovels={shovels}
           assignments={assignments}
+          journeys={journeys}
+          setTrucks={setTrucks}
+          setJourneys={setJourneys}
         />
       </main>
     </div>
