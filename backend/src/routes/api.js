@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { Truck, Shovel, Assignment } = require('../models');
+const { assignAllTrucks } = require('../services/dispatcher');
 
 /**
  * GET /api/trucks
@@ -151,16 +152,61 @@ router.post('/telemetry', async (req, res) => {
  */
 router.post('/dispatch', async (req, res) => {
   try {
-    // Cette route sera implémentée avec le service de dispatching
+    // Récupérer tous les camions et pelles
+    const trucks = await Truck.findAll();
+    const shovels = await Shovel.findAll();
+
+    // Exécuter l'algorithme
+    const assignments = assignAllTrucks(trucks, shovels);
+
+    // Sauvegarder les affectations en base
+    const assignmentRecords = await Promise.all(
+      assignments.map(assignment =>
+        Assignment.create({
+          ...assignment,
+          status: 'pending'
+        })
+      )
+    );
+
+    // Mettre à jour les camions en base
+    await Promise.all(
+      assignments.map(assignment =>
+        Truck.update(
+          {
+            assignedShovelId: assignment.shovelId,
+            status: 'en_route'
+          },
+          {
+            where: { id: assignment.truckId }
+          }
+        )
+      )
+    );
+
+    // Mettre à jour les pelles en base
+    await Promise.all(
+      shovels.map(shovel =>
+        Shovel.update(
+          { assignedTrucks: shovel.assignedTrucks },
+          { where: { id: shovel.id } }
+        )
+      )
+    );
+
     res.json({
       success: true,
-      message: 'Dispatch triggered (implementation pending)'
+      message: 'Dispatch completed successfully',
+      data: {
+        assignmentsCount: assignments.length,
+        assignments: assignmentRecords
+      }
     });
   } catch (error) {
-    console.error('Error triggering dispatch:', error);
+    console.error('Error during dispatch:', error);
     res.status(500).json({
       success: false,
-      error: 'Failed to trigger dispatch'
+      error: 'Failed to execute dispatch'
     });
   }
 });
