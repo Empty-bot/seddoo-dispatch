@@ -1,67 +1,154 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import MapView from './components/MapView';
-import { testDispatcher } from './utils/testDispatcher';
-import { assignAllTrucks } from './services/dispatcher';
-import { mockShovels, mockTrucks } from './data/mockData';
-import { createJourney } from './services/animator';
+import api from './services/api';
+import socket from './services/socket';
 
 function App() {
   const [assignments, setAssignments] = useState([]);
-  const [trucks, setTrucks] = useState(mockTrucks);
-  const [shovels, setShovels] = useState(mockShovels);
-  const [journeys, setJourneys] = useState([]); // Trajets en cours
+  const [trucks, setTrucks] = useState([]);
+  const [shovels, setShovels] = useState([]);
+  const [journeys, setJourneys] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [connected, setConnected] = useState(false);
 
-  const handleTest = () => {
-    testDispatcher();
-  };
+  // Initialisation : Connexion Socket.io et chargement données
+  useEffect(() => {
+    initializeApp();
 
-  const handleDispatch = () => {
-    // Cloner les données
-    const trucksClone = JSON.parse(JSON.stringify(trucks));
-    const shovelsClone = JSON.parse(JSON.stringify(shovels));
+    return () => {
+      socket.disconnect();
+    };
+  }, []);
 
-    // Exécuter l'algorithme
-    const newAssignments = assignAllTrucks(trucksClone, shovelsClone);
+  // Setup des listeners Socket.io
+  useEffect(() => {
+    if (!socket.isConnected()) return;
 
-    // Créer les trajets pour l'animation
-    const newJourneys = newAssignments.map(assignment => {
-      const truck = trucksClone.find(t => t.id === assignment.truckId);
-      const shovel = shovelsClone.find(s => s.id === assignment.shovelId);
-      return createJourney(truck, shovel, assignment.distance);
+    // Écouter les mises à jour d'affectations
+    socket.onAssignmentsUpdate((data) => {
+      console.log('Assignments updated:', data);
+      setAssignments(data.assignments || []);
+      // Créer les journeys pour l'animation (on gardera cette logique côté client)
     });
 
-    // Mettre à jour les états
-    setAssignments(newAssignments);
-    setTrucks(trucksClone);
-    setShovels(shovelsClone);
-    setJourneys(newJourneys);
+    // Écouter les mises à jour de camions
+    socket.onTrucksUpdate((data) => {
+      console.log('Trucks updated:', data);
+      setTrucks(data.trucks || []);
+    });
 
-    console.log('Dispatching effectué:', newAssignments);
-    console.log('Trajets créés:', newJourneys);
-  };
+    // Écouter les mises à jour de pelles
+    socket.onShovelsUpdate((data) => {
+      console.log('Shovels updated:', data);
+      setShovels(data.shovels || []);
+    });
+
+    // Écouter l'état initial
+    socket.onInitialState((data) => {
+      console.log('Initial state received:', data);
+      setTrucks(data.trucks || []);
+      setShovels(data.shovels || []);
+      setAssignments(data.assignments || []);
+      setLoading(false);
+    });
+
+    return () => {
+      socket.removeAllListeners();
+    };
+  }, [connected]);
+
+  /**
+   * Initialise l'application
+   */
+  async function initializeApp() {
+    try {
+      setLoading(true);
+
+      // Connecter Socket.io
+      socket.connect();
+      setConnected(true);
+
+      // Demander l'état initial
+      socket.requestInitialState();
+
+    } catch (error) {
+      console.error('Error initializing app:', error);
+      setLoading(false);
+    }
+  }
+
+  /**
+   * Initialise la base de données avec les données mockées
+   */
+  async function handleSeedDatabase() {
+    try {
+      const result = await api.seedDatabase();
+      console.log('Database seeded:', result);
+      alert(`Base de données initialisée !\n${result.data.trucks} camions, ${result.data.shovels} pelles`);
+      
+      // Recharger les données
+      socket.requestInitialState();
+    } catch (error) {
+      console.error('Error seeding database:', error);
+      alert('Erreur lors de l\'initialisation de la base de données');
+    }
+  }
+
+  /**
+   * Déclenche manuellement le dispatching
+   */
+  async function handleDispatch() {
+    try {
+      const result = await api.triggerDispatch();
+      console.log('Dispatch triggered:', result);
+      // Les mises à jour arriveront via Socket.io
+    } catch (error) {
+      console.error('Error triggering dispatch:', error);
+      alert('Erreur lors du dispatching');
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-gray-900 text-white">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-white mx-auto mb-4"></div>
+          <p className="text-xl">Connexion au système...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-screen w-screen flex flex-col bg-gray-900">
       {/* Header */}
-      <header className="bg-gray-800 text-white p-4 shadow-lg flex justify-between items-center">
-        <h1 className="text-2xl font-bold">Dispatch FMS - Fleet Management System</h1>
-        
-        <div className="flex gap-3">
-          {/* Bouton de test */}
-          <button
-            onClick={handleTest}
-            className="bg-gray-600 hover:bg-gray-700 px-4 py-2 rounded font-semibold transition"
-          >
-            Tester Console
-          </button>
+      <header className="bg-gray-800 text-white p-4 shadow-lg">
+        <div className="flex justify-between items-center">
+          <div>
+            <h1 className="text-2xl font-bold">Dispatch FMS - Fleet Management System</h1>
+            <p className="text-sm text-gray-400 mt-1">
+              {connected ? '🟢 Connecté' : '🔴 Déconnecté'} | 
+              {' '}{trucks.length} camions | {shovels.length} pelles
+            </p>
+          </div>
+          
+          <div className="flex gap-3">
+            {/* Bouton Initialiser DB */}
+            <button
+              onClick={handleSeedDatabase}
+              className="bg-green-600 hover:bg-green-700 px-4 py-2 rounded font-semibold transition"
+            >
+              Initialiser DB
+            </button>
 
-          {/* Bouton de dispatching */}
-          <button
-            onClick={handleDispatch}
-            className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-semibold transition"
-          >
-            Lancer Dispatch
-          </button>
+            {/* Bouton Dispatch */}
+            <button
+              onClick={handleDispatch}
+              className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded font-semibold transition"
+            >
+              Lancer Dispatch
+            </button>
+          </div>
         </div>
       </header>
 
