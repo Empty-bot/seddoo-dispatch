@@ -5,6 +5,8 @@ const { Server } = require('socket.io');
 const cors = require('cors');
 const { testConnection, syncDatabase } = require('./config/database');
 const { Truck, Shovel, Assignment } = require('./models');
+const apiRoutes = require('./routes/api');
+const DispatchService = require('./services/dispatchService');
 
 // Initialiser Express
 const app = express();
@@ -18,22 +20,80 @@ const io = new Server(server, {
   }
 });
 
+// Initialiser le service de dispatching
+const dispatchService = new DispatchService(io);
+
+
 // Middlewares
 app.use(cors());
 app.use(express.json());
+
+// Rendre le service de dispatching accessible dans les routes
+app.locals.dispatchService = dispatchService;
+
+
+// Routes API
+app.use('/api', apiRoutes);
 
 // Route de santé
 app.get('/health', (req, res) => {
   res.json({ 
     status: 'ok', 
     timestamp: new Date().toISOString(),
-    environment: process.env.NODE_ENV 
+    environment: process.env.NODE_ENV, 
+    dispatchService: dispatchService.getStatus()
+  });
+});
+
+// Route pour contrôler le service de dispatching
+app.post('/api/dispatch/start', (req, res) => {
+  dispatchService.start();
+  res.json({
+    success: true,
+    message: 'Dispatch service started',
+    status: dispatchService.getStatus()
+  });
+});
+
+app.post('/api/dispatch/stop', (req, res) => {
+  dispatchService.stop();
+  res.json({
+    success: true,
+    message: 'Dispatch service stopped',
+    status: dispatchService.getStatus()
+  });
+});
+
+app.get('/api/dispatch/status', (req, res) => {
+  res.json({
+    success: true,
+    status: dispatchService.getStatus()
   });
 });
 
 // Socket.io connection
 io.on('connection', (socket) => {
-  console.log(`Client connected: ${socket.id}`);
+  console.log(`✅ Client connected: ${socket.id}`);
+
+  // Envoyer l'état actuel au nouveau client
+  socket.on('request_initial_state', async () => {
+    try {
+      const trucks = await Truck.findAll();
+      const shovels = await Shovel.findAll();
+      const assignments = await Assignment.findAll({
+        limit: 50,
+        order: [['assignedAt', 'DESC']]
+      });
+
+      socket.emit('initial_state', {
+        trucks,
+        shovels,
+        assignments
+      });
+    } catch (error) {
+      console.error('Error sending initial state:', error);
+    }
+  });
 
   socket.on('disconnect', () => {
     console.log(`❌ Client disconnected: ${socket.id}`);
@@ -54,6 +114,9 @@ async function startServer() {
     server.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
       console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
+
+      // Démarrer le service de dispatching automatique
+      dispatchService.start();
     });
 
   } catch (error) {
@@ -62,8 +125,18 @@ async function startServer() {
   }
 }
 
+// Gérer l'arrêt propre du serveur
+process.on('SIGINT', () => {
+  console.log('\n Shutting down gracefully...');
+  dispatchService.stop();
+  server.close(() => {
+    console.log('✅ Server closed');
+    process.exit(0);
+  });
+});
+
 // Démarrer
 startServer();
 
 // Exporter pour les tests
-module.exports = { app, io, server };
+module.exports = { app, io, server, dispatchService };

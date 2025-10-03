@@ -148,62 +148,38 @@ router.post('/telemetry', async (req, res) => {
 
 /**
  * POST /api/dispatch
- * Force un recalcul et une nouvelle affectation
+ * Force un recalcul et une nouvelle affectation manuelle
  */
 router.post('/dispatch', async (req, res) => {
   try {
-    // Récupérer tous les camions et pelles
-    const trucks = await Truck.findAll();
-    const shovels = await Shovel.findAll();
+    const dispatchService = req.app.locals.dispatchService;
+    
+    if (!dispatchService) {
+      return res.status(500).json({
+        success: false,
+        error: 'Dispatch service not available'
+      });
+    }
 
-    // Exécuter l'algorithme
-    const assignments = assignAllTrucks(trucks, shovels);
+    // Exécuter manuellement
+    await dispatchService.manualDispatch();
 
-    // Sauvegarder les affectations en base
-    const assignmentRecords = await Promise.all(
-      assignments.map(assignment =>
-        Assignment.create({
-          ...assignment,
-          status: 'pending'
-        })
-      )
-    );
-
-    // Mettre à jour les camions en base
-    await Promise.all(
-      assignments.map(assignment =>
-        Truck.update(
-          {
-            assignedShovelId: assignment.shovelId,
-            status: 'en_route'
-          },
-          {
-            where: { id: assignment.truckId }
-          }
-        )
-      )
-    );
-
-    // Mettre à jour les pelles en base
-    await Promise.all(
-      shovels.map(shovel =>
-        Shovel.update(
-          { assignedTrucks: shovel.assignedTrucks },
-          { where: { id: shovel.id } }
-        )
-      )
-    );
+    // Récupérer les dernières affectations
+    const recentAssignments = await Assignment.findAll({
+      limit: 20,
+      order: [['assignedAt', 'DESC']]
+    });
 
     res.json({
       success: true,
-      message: 'Dispatch completed successfully',
+      message: 'Manual dispatch executed successfully',
       data: {
-        assignmentsCount: assignments.length,
-        assignments: assignmentRecords
+        assignmentsCount: recentAssignments.length,
+        assignments: recentAssignments
       }
     });
   } catch (error) {
-    console.error('Error during dispatch:', error);
+    console.error('Error during manual dispatch:', error);
     res.status(500).json({
       success: false,
       error: 'Failed to execute dispatch'
@@ -226,16 +202,16 @@ router.post('/seed', async (req, res) => {
 
     // mock data des camions
     const trucksData = [
-      { id: 'T1', name: 'Camion 1', position: [-17.4480, 14.7180], speed: 30, capacity: 100 },
-      { id: 'T2', name: 'Camion 2', position: [-17.4460, 14.7160], speed: 30, capacity: 100 },
-      { id: 'T3', name: 'Camion 3', position: [-17.4440, 14.7140], speed: 30, capacity: 100 },
-      { id: 'T4', name: 'Camion 4', position: [-17.4420, 14.7120], speed: 30, capacity: 100 },
-      { id: 'T5', name: 'Camion 5', position: [-17.4490, 14.7190], speed: 30, capacity: 100 },
-      { id: 'T6', name: 'Camion 6', position: [-17.4470, 14.7170], speed: 30, capacity: 100 },
-      { id: 'T7', name: 'Camion 7', position: [-17.4430, 14.7130], speed: 30, capacity: 100 },
-      { id: 'T8', name: 'Camion 8', position: [-17.4410, 14.7110], speed: 30, capacity: 100 },
-      { id: 'T9', name: 'Camion 9', position: [-17.4485, 14.7185], speed: 30, capacity: 100 },
-      { id: 'T10', name: 'Camion 10', position: [-17.4465, 14.7165], speed: 30, capacity: 100 }
+      { id: 'T1', name: 'Camion 1', position: [-17.4480, 14.7180], status: 'libre', speed: 30, capacity: 100 },
+      { id: 'T2', name: 'Camion 2', position: [-17.4460, 14.7160], status: 'libre', speed: 30, capacity: 100 },
+      { id: 'T3', name: 'Camion 3', position: [-17.4440, 14.7140], status: 'libre', speed: 30, capacity: 100 },
+      { id: 'T4', name: 'Camion 4', position: [-17.4420, 14.7120], status: 'libre', speed: 30, capacity: 100 },
+      { id: 'T5', name: 'Camion 5', position: [-17.4490, 14.7190], status: 'libre', speed: 30, capacity: 100 },
+      { id: 'T6', name: 'Camion 6', position: [-17.4470, 14.7170], status: 'libre', speed: 30, capacity: 100 },
+      { id: 'T7', name: 'Camion 7', position: [-17.4430, 14.7130], status: 'libre', speed: 30, capacity: 100 },
+      { id: 'T8', name: 'Camion 8', position: [-17.4410, 14.7110], status: 'libre', speed: 30, capacity: 100 },
+      { id: 'T9', name: 'Camion 9', position: [-17.4485, 14.7185], status: 'libre', speed: 30, capacity: 100 },
+      { id: 'T10', name: 'Camion 10', position: [-17.4465, 14.7165], status: 'libre', speed: 30, capacity: 100 }
     ];
 
     // Insérer ou mettre à jour les pelles
