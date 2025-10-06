@@ -13,16 +13,29 @@ function App() {
 
   // Initialisation : Connexion Socket.io et chargement données
   useEffect(() => {
+    console.log('🔧 Initializing app...'); //DEBUG
     initializeApp();
 
     return () => {
+      console.log('🔧 Cleaning up...'); //DEBUG
       socket.disconnect();
     };
   }, []);
 
   // Setup des listeners Socket.io
   useEffect(() => {
+    console.log('🔧 Setting up Socket.io listeners, connected:', socket.isConnected()); //DEBUG
+
     if (!socket.isConnected()) return;
+
+    // Écouter l'état initial
+    socket.onInitialState((data) => {
+      console.log('Initial state received:', data);
+      setTrucks(data.trucks || []);
+      setShovels(data.shovels || []);
+      setAssignments(data.assignments || []);
+      setLoading(false);
+    });
 
     // Écouter les mises à jour d'affectations
     socket.onAssignmentsUpdate((data) => {
@@ -43,14 +56,7 @@ function App() {
       setShovels(data.shovels || []);
     });
 
-    // Écouter l'état initial
-    socket.onInitialState((data) => {
-      console.log('Initial state received:', data);
-      setTrucks(data.trucks || []);
-      setShovels(data.shovels || []);
-      setAssignments(data.assignments || []);
-      setLoading(false);
-    });
+    
 
     return () => {
       socket.removeAllListeners();
@@ -62,14 +68,24 @@ function App() {
    */
   async function initializeApp() {
     try {
+      console.log('🔧 Starting initialization...'); //DEBUG
       setLoading(true);
 
       // Connecter Socket.io
-      socket.connect();
-      setConnected(true);
+      const socketInstance = socket.connect();
 
-      // Demander l'état initial
-      socket.requestInitialState();
+      
+      // Attendre que la connexion soit établie
+      socketInstance.on('connect', () => {
+        console.log('✅ Socket connected, requesting initial state...'); //DEBUG
+        setConnected(true);
+        
+        // Petit délai pour s'assurer que les listeners sont en place
+        setTimeout(() => {
+          socket.requestInitialState();
+          console.log('Initial state requested'); //DEBUG
+        }, 500);
+      });
 
     } catch (error) {
       console.error('Error initializing app:', error);
@@ -153,15 +169,29 @@ function App() {
       </header>
 
       {/* Map Container */}
-      <main className="flex-1 relative">
-        <MapView 
-          trucks={trucks}
-          shovels={shovels}
-          assignments={assignments}
-          journeys={journeys}
-          setTrucks={setTrucks}
-          setJourneys={setJourneys}
-        />
+       <main className="flex-1 relative">
+        {trucks.length === 0 && shovels.length === 0 ? (
+          <div className="flex items-center justify-center h-full text-white">
+            <div className="text-center">
+              <p className="text-xl mb-4">Aucune donnée disponible</p>
+              <button
+                onClick={handleSeedDatabase}
+                className="bg-green-600 hover:bg-green-700 px-6 py-3 rounded font-semibold transition"
+              >
+                Initialiser la base de données
+              </button>
+            </div>
+          </div>
+        ) : (
+          <MapView 
+            trucks={trucks}
+            shovels={shovels}
+            assignments={assignments}
+            journeys={journeys}
+            setTrucks={setTrucks}
+            setJourneys={setJourneys}
+          />
+        )}
       </main>
     </div>
   );
