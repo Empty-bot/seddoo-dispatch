@@ -92,6 +92,7 @@ io.on('connection', (socket) => {
       });
     } catch (error) {
       console.error('Error sending initial state:', error);
+      socket.emit('error', { message: 'Failed to load initial state' });
     }
   });
 
