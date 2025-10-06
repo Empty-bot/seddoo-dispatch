@@ -5,6 +5,7 @@ function MapView({ trucks, shovels, assignments, journeys, setTrucks, setJourney
   const mapContainer = useRef(null);
   const map = useRef(null);
   const [mapboxLoaded, setMapboxLoaded] = useState(false);
+  const [mapReady, setMapReady] = useState(false); 
   const markersRef = useRef({ trucks: {}, shovels: {} }); // Organiser par type
   const linesLayerId = 'assignment-lines'; // ID du layer pour les lignes
   const animationFrameRef = useRef(null); // Pour requestAnimationFrame
@@ -52,7 +53,7 @@ function MapView({ trucks, shovels, assignments, journeys, setTrucks, setJourney
 
     map.current.on('load', () => {
       console.log('Map loaded successfully!');
-      addMarkers();
+      setMapReady(true); // MARQUER LA CARTE COMME PRÊTE
     });
 
     map.current.on('error', (e) => {
@@ -60,14 +61,22 @@ function MapView({ trucks, shovels, assignments, journeys, setTrucks, setJourney
     });
 
     return () => {
-      // Nettoyer les marqueurs
-      Object.values(markersRef.current.trucks).forEach(marker => marker.remove());
-      Object.values(markersRef.current.shovels).forEach(marker => marker.remove());
+      markersRef.current.trucks = {};
+      markersRef.current.shovels = {};
       if (map.current) {
         map.current.remove();
+        map.current = null;
       }
     };
   }, [mapboxLoaded]);
+
+  // Ajouter les marqueurs UNIQUEMENT quand la carte est prête
+  useEffect(() => {
+    if (!mapReady) return;
+    
+    console.log('Map ready, adding markers...');
+    addMarkers();
+  }, [mapReady]);
 
   // Ajouter les marqueurs initiaux
   const addMarkers = () => {
@@ -134,7 +143,7 @@ function MapView({ trucks, shovels, assignments, journeys, setTrucks, setJourney
 
   // Mettre à jour les marqueurs quand les données changent
   useEffect(() => {
-    if (!map.current || !mapboxLoaded) return;
+    if (!mapReady) return;
 
     // Mettre à jour les couleurs des camions selon leur statut
     trucks.forEach(truck => {
@@ -173,11 +182,11 @@ function MapView({ trucks, shovels, assignments, journeys, setTrucks, setJourney
         );
       }
     });
-  }, [trucks, shovels, mapboxLoaded]);
+  }, [trucks, shovels, mapReady]);
 
   // Dessiner les lignes d'affectation
   useEffect(() => {
-    if (!map.current || !mapboxLoaded || assignments.length === 0) return;
+    if (!mapReady || assignments.length === 0) return;
 
     // Préparer les données GeoJSON pour les lignes
     const lineFeatures = assignments.map(assignment => {
@@ -231,7 +240,7 @@ function MapView({ trucks, shovels, assignments, journeys, setTrucks, setJourney
     });
 
     console.log(`Drew ${lineFeatures.length} assignment lines`);
-  }, [assignments, trucks, shovels, mapboxLoaded]);
+  }, [assignments, trucks, shovels, mapReady]);
 
   // Fonction helper pour la couleur selon le statut
   function getColorByStatus(status) {
@@ -251,7 +260,7 @@ function MapView({ trucks, shovels, assignments, journeys, setTrucks, setJourney
 
   // Animation des camions
   useEffect(() => {
-    if (!map.current || !mapboxLoaded || journeys.length === 0) return;
+    if (!mapReady || journeys.length === 0) return;
 
     let activeJourneys = [...journeys];
 
@@ -307,7 +316,7 @@ function MapView({ trucks, shovels, assignments, journeys, setTrucks, setJourney
         cancelAnimationFrame(animationFrameRef.current);
       }
     };
-  }, [journeys, mapboxLoaded, trucks, setTrucks, setJourneys]);
+  }, [journeys, mapReady, trucks, setTrucks, setJourneys]);
 
   return (
     <div 
@@ -315,7 +324,7 @@ function MapView({ trucks, shovels, assignments, journeys, setTrucks, setJourney
       className="w-full h-full"
       style={{ minHeight: '400px' }}
     >
-      {!mapboxLoaded && (
+      {!mapReady && (
         <div className="flex items-center justify-center h-full text-white">
           <p>Chargement de la carte...</p>
         </div>
