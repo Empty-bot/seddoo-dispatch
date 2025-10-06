@@ -7,6 +7,7 @@ const { testConnection, syncDatabase } = require('./config/database');
 const { Truck, Shovel, Assignment } = require('./models');
 const apiRoutes = require('./routes/api');
 const DispatchService = require('./services/dispatchService');
+const IoTSimulator = require('./services/iotSimulator');
 
 // Initialiser Express
 const app = express();
@@ -20,8 +21,14 @@ const io = new Server(server, {
   }
 });
 
+// Rendre Socket.io accessible dans les routes
+app.set('io', io);
+
 // Initialiser le service de dispatching
 const dispatchService = new DispatchService(io);
+
+// Initialiser le simulateur IoT
+const iotSimulator = new IoTSimulator();
 
 
 // Middlewares
@@ -68,6 +75,40 @@ app.get('/api/dispatch/status', (req, res) => {
   res.json({
     success: true,
     status: dispatchService.getStatus()
+  });
+});
+
+// Routes pour contrôler le simulateur IoT
+app.post('/api/simulator/start', async (req, res) => {
+  try {
+    await iotSimulator.initialize();
+    iotSimulator.start();
+    res.json({
+      success: true,
+      message: 'IoT Simulator started',
+      status: iotSimulator.getStatus()
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+app.post('/api/simulator/stop', (req, res) => {
+  iotSimulator.stop();
+  res.json({
+    success: true,
+    message: 'IoT Simulator stopped',
+    status: iotSimulator.getStatus()
+  });
+});
+
+app.get('/api/simulator/status', (req, res) => {
+  res.json({
+    success: true,
+    status: iotSimulator.getStatus()
   });
 });
 
@@ -118,6 +159,10 @@ async function startServer() {
 
       // Démarrer le service de dispatching automatique
       dispatchService.start();
+
+      // Démarrer le simulateur IoT automatiquement
+      iotSimulator.initialize();
+      iotSimulator.start();
     });
 
   } catch (error) {
@@ -130,6 +175,7 @@ async function startServer() {
 process.on('SIGINT', () => {
   console.log('\n Shutting down gracefully...');
   dispatchService.stop();
+  iotSimulator.stop(); 
   server.close(() => {
     console.log('✅ Server closed');
     process.exit(0);
@@ -140,4 +186,4 @@ process.on('SIGINT', () => {
 startServer();
 
 // Exporter pour les tests
-module.exports = { app, io, server, dispatchService };
+module.exports = { app, io, server, dispatchService, iotSimulator };

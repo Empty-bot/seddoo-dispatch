@@ -133,6 +133,19 @@ router.post('/telemetry', async (req, res) => {
     // Récupérer le camion mis à jour
     const truck = await Truck.findByPk(deviceId);
 
+    // Émettre via Socket.io pour tous les clients connectés
+    const io = req.app.get('io'); // Récupérer l'instance Socket.io
+    if (io) {
+      io.emit('truck_position_update', {
+        truckId: truck.id,
+        position: truck.position,
+        status: truck.status,
+        speed: truck.speed,
+        fuelLevel: truck.fuelLevel,
+        timestamp: new Date().toISOString()
+      });
+    }
+
     res.json({
       success: true,
       data: truck
