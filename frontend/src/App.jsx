@@ -50,6 +50,19 @@ function App() {
       setTrucks(data.trucks || []);
     });
 
+    // NOUVEAU : Écouter les mises à jour de position en temps réel
+    socket.onTruckPositionUpdate((data) => {
+      console.log('📡 Truck position updated:', data.truckId);
+      
+      setTrucks(prevTrucks => 
+        prevTrucks.map(truck => 
+          truck.id === data.truckId 
+            ? { ...truck, position: data.position, status: data.status, speed: data.speed }
+            : truck
+        )
+      );
+    });
+
     // Écouter les mises à jour de pelles
     socket.onShovelsUpdate((data) => {
       console.log('Shovels updated:', data);

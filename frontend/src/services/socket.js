@@ -95,6 +95,15 @@ class SocketService {
   }
 
   /**
+   * Écoute les mises à jour de position individuelles (temps réel)
+   */
+  onTruckPositionUpdate(callback) {
+    if (this.socket) {
+      this.socket.on('truck_position_update', callback);
+    }
+  }
+
+  /**
    * Écoute les mises à jour de pelles
    */
   onShovelsUpdate(callback) {
